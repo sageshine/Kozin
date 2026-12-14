@@ -54,6 +54,13 @@
     padding:12px 14px; outline:none; line-height:1.6;
   }
   textarea { min-height:96px; resize:vertical; }
+  textarea.diary { min-height:180px; resize:none; overflow:hidden; font-size:16px; line-height:1.8; }
+  .entry { display:block; width:100%; text-align:left; border-top:1px solid var(--line); padding:16px 0; }
+  .entry .d { font-weight:700; font-size:14px; }
+  .entry p { white-space:pre-wrap; word-break:break-word; line-height:1.8; margin-top:4px; }
+  .dots { display:inline-flex; gap:3px; margin-left:8px; vertical-align:middle; }
+  .dots i { width:8px; height:8px; border-radius:2px; background:var(--line); }
+  .dots i.d2 { background:var(--ink); } .dots i.d1 { background:var(--accent); }
   textarea:focus, input:focus { border-color:var(--ink); }
   label { display:block; font-size:14px; font-weight:700; margin:18px 0 6px; }
   label .hint { display:block; font-weight:400; color:var(--sub); font-size:13px; }
@@ -97,7 +104,7 @@
     padding-bottom:env(safe-area-inset-bottom); backdrop-filter:blur(8px);
   }
   nav.tabs div { max-width:560px; margin:0 auto; display:flex; }
-  nav.tabs button { flex:1; height:60px; font-size:14px; color:var(--sub); font-weight:700; }
+  nav.tabs button { flex:1; height:60px; font-size:13.5px; white-space:nowrap; color:var(--sub); font-weight:700; }
   nav.tabs button.on { color:var(--ink); box-shadow:inset 0 2px 0 var(--ink); }
   .toast { position:fixed; left:50%; bottom:calc(88px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:999px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; white-space:nowrap; }
   .toast.show { opacity:1; }
@@ -179,18 +186,19 @@ function dayLevel(s) {
 }
 
 /* ---------- 화면 상태 ---------- */
-var ui = { tab:'today', date:today(), week:monday(today()), year:new Date().getFullYear(), form:null };
+var ui = { tab:'today', date:today(), week:monday(today()), year:new Date().getFullYear(), month:today().slice(0, 7), form:null };
 var $app = document.getElementById('app');
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
 function toast(m) { var t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('show'); }, 1800); }
 
 function render() {
-  var tabs = [['today','오늘'],['goals','목표'],['review','돌아보기'],['year','한 해']];
+  var tabs = [['today','오늘'],['diary','일기'],['goals','목표'],['review','돌아보기'],['year','한 해']];
   document.getElementById('tabs').innerHTML = tabs.map(function (t) {
     return '<button data-act="tab" data-v="' + t[0] + '" class="' + (ui.tab === t[0] && !ui.form ? 'on' : '') + '">' + t[1] + '</button>';
   }).join('');
   if (ui.form) $app.innerHTML = viewForm();
-  else $app.innerHTML = { today:viewToday, goals:viewGoals, review:viewReview, year:viewYear }[ui.tab]();
+  else $app.innerHTML = { today:viewToday, diary:viewDiary, goals:viewGoals, review:viewReview, year:viewYear }[ui.tab]();
+  grow(document.getElementById('note'));
 }
 
 /* ---------- 오늘 ---------- */
@@ -210,7 +218,6 @@ function viewToday() {
     h += '<div class="card"><p class="act">아직 목표가 없습니다.</p>' +
          '<p class="sub">거창한 계획 말고, 매일 2분이면 끝나는 행동 하나부터 정합니다.</p>' +
          '<button class="primary" data-act="new">첫 목표 정하기</button></div>';
-    return h;
   }
 
   var lastWeek = addDays(monday(t), -7);
@@ -236,12 +243,31 @@ function viewToday() {
   });
 
   var d = db.days[s] || {};
-  h += '<h2>한 줄 일기</h2><textarea id="note" data-in="note" placeholder="오늘 한 줄. 못 했다면 무엇이 막았는지 적어 두세요.">' + esc(d.n || '') + '</textarea>';
+  h += '<h2>일기</h2><textarea id="note" class="diary" data-in="note" placeholder="오늘 있었던 일, 든 생각. 한 줄이어도 됩니다.">' + esc(d.n || '') + '</textarea>' +
+       '<p class="small" id="saved" style="margin-top:6px">' + (d.n ? '저장됨 · ' + d.n.length + '자' : '쓰는 대로 저장됩니다') + '</p>';
 
   var m = monday(s), wp = 0, wd = 0;
   active().forEach(function (g) { var r = tally(g, m, addDays(m, 6)); wp += r.plan; wd += r.done; });
   if (wp) h += '<p class="sub" style="margin-top:14px">이번 주 ' + wd + ' / ' + wp + '</p>';
   return h;
+}
+
+/* ---------- 일기 ---------- */
+function viewDiary() {
+  var ym = ui.month, cur = today().slice(0, 7), p = ym.split('-'), h = '';
+  h += '<div class="datebar"><h1>' + p[0] + '년 ' + (+p[1]) + '월 일기</h1>' +
+       '<button class="nav" data-act="month" data-v="-1" aria-label="지난달">‹</button>' +
+       '<button class="nav" data-act="month" data-v="1" aria-label="다음달"' + (ym >= cur ? ' disabled' : '') + '>›</button></div>';
+  var keys = Object.keys(db.days).filter(function (k) { return k.slice(0, 7) === ym && db.days[k].n; }).sort().reverse();
+  h += '<p class="sub">' + (keys.length ? keys.length + '일 썼습니다.' : '이 달에 쓴 일기가 없습니다.') + '</p>';
+  if (ym === cur && !(db.days[today()] && db.days[today()].n)) h += '<button class="primary" data-act="openday" data-v="' + today() + '">오늘 일기 쓰기</button>';
+  h += '<div style="margin-top:16px">';
+  keys.forEach(function (k) {
+    var dots = db.goals.filter(function (g) { return scheduled(g, k); }).map(function (g) { return '<i class="d' + status(g, k) + '"></i>'; }).join('');
+    h += '<button class="entry" data-act="openday" data-v="' + k + '"><span class="d">' + (+k.slice(8)) + '일 ' + DOW[pd(k).getDay()] + '요일</span>' +
+         (dots ? '<span class="dots">' + dots + '</span>' : '') + '<p>' + esc(db.days[k].n.trim()) + '</p></button>';
+  });
+  return h + '</div>';
 }
 
 /* ---------- 목표 ---------- */
@@ -353,7 +379,8 @@ function viewYear() {
     h += '</div>';
   }
   h += '</div><div class="legend"><span><i style="background:var(--accent)"></i>다 함</span><span><i style="background:#9DB5AA"></i>일부</span><span><i style="background:var(--line)"></i>빠짐</span></div>';
-  h += '<p class="sub" style="margin-top:12px">하나라도 한 날 ' + written + '일 · 다 한 날 ' + full + '일</p>';
+  var wrote = Object.keys(db.days).filter(function (k) { return k.slice(0, 4) === '' + y && db.days[k].n; }).length;
+  h += '<p class="sub" style="margin-top:12px">하나라도 한 날 ' + written + '일 · 다 한 날 ' + full + '일 · 일기 쓴 날 ' + wrote + '일</p>';
 
   h += '<h2>알림</h2><p class="small">웹앱은 혼자서 알림을 울리지 못합니다. 대신 휴대폰 캘린더에 매일 반복 일정을 넣어 둡니다.</p>' +
        '<div class="row" style="margin-top:10px"><input type="time" id="alarm" value="21:30" style="width:auto"><button class="ghost grow" style="margin-top:0" data-act="ics">캘린더 알림 받기</button></div>';
@@ -368,6 +395,7 @@ function newForm(g) {
   return g ? { id:g.id, title:g.title, why:g.why || '', action:g.action, min:g.min, cue:g.cue || '', days:g.days.slice() }
            : { id:null, title:'', why:'', action:'', min:'', cue:'', days:[0,1,2,3,4,5,6] };
 }
+function grow(el) { if (!el) return; el.style.height = 'auto'; el.style.height = (el.scrollHeight + 2) + 'px'; }
 function findGoal(id) { return db.goals.filter(function (g) { return g.id === id; })[0]; }
 function download(name, text, type) {
   var a = document.createElement('a');
@@ -379,9 +407,10 @@ function download(name, text, type) {
 document.addEventListener('click', function (e) {
   var el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
   var a = el.dataset.act, v = el.dataset.v, g;
-  if (a === 'tab') { ui.tab = v; ui.form = null; if (v === 'today') ui.date = today(); if (v === 'review') ui.week = monday(today()); }
+  if (a === 'tab') { ui.tab = v; ui.form = null; if (v === 'today') ui.date = today(); if (v === 'review') ui.week = monday(today()); if (v === 'diary') ui.month = today().slice(0, 7); }
   else if (a === 'day') { var nd = addDays(ui.date, +v); if (nd <= today()) ui.date = nd; }
   else if (a === 'gotoday') ui.date = today();
+  else if (a === 'month') { var md = new Date(+ui.month.slice(0, 4), +ui.month.slice(5) - 1 + (+v), 1), nm = md.getFullYear() + '-' + pad(md.getMonth() + 1); if (nm <= today().slice(0, 7)) ui.month = nm; }
   else if (a === 'openday') { ui.date = v; ui.tab = 'today'; }
   else if (a === 'chk') { g = findGoal(el.dataset.g); setStatus(g, ui.date, status(g, ui.date) === +v ? 0 : +v); }
   else if (a === 'new') { if (active().length >= MAX_GOALS) return toast('목표는 ' + MAX_GOALS + '개까지입니다'); ui.form = newForm(); }
@@ -421,7 +450,8 @@ document.addEventListener('input', function (e) {
   if (el.dataset.in === 'note') {
     var d = db.days[ui.date] || (db.days[ui.date] = {});
     if (el.value.trim()) d.n = el.value; else delete d.n;
-    save();
+    save(); grow(el);
+    document.getElementById('saved').textContent = d.n ? '저장됨 · ' + d.n.length + '자' : '쓰는 대로 저장됩니다';
   } else if (el.dataset.f) {
     ui.form[el.dataset.f] = el.value;
     document.getElementById('preview').innerHTML = sentence(ui.form);
